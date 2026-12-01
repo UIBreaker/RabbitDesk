@@ -1,0 +1,5 @@
+/build/
+/dist/*
+!/dist/README.md
+__pycache__/
+/.env
