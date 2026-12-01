@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 — 01/12/2026
+
+- Thêm bộ cài Windows x64 theo tài khoản, shortcut Start và trình gỡ cài đặt.
+- Đưa ID và mật khẩu phiên ra màn hình chính. Hỗ trợ sao chép và dán cả hai trường.
+- Tự tìm đối tác bằng ID và mật khẩu trong mạng nội bộ. Chuyển relay và IPv4 thủ công vào Cài đặt.
+- Cho phép quản trị viên nhúng địa chỉ relay vào Setup khi đóng gói.
+- Làm mới giao diện sáng/tối, hai vùng chia sẻ và điều khiển.
+
 ## 0.2.1 — 01/12/2026
 
 - Đóng gói RabbitDesk cho Windows x64 dưới dạng một EXE portable và kèm SHA-256 trên GitHub Releases.

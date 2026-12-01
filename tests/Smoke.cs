@@ -54,7 +54,13 @@ namespace RabbitDesk
             Throws<FormatException>(() => Invitation.Parse(invite.Code + "="));
             Throws<FormatException>(() => Invitation.Parse(invite.Code.Replace("RD1", "RD0")));
             Check(!Invitation.Equal(invite.Pin, new byte[32]), "certificate pin mismatch");
-            Console.WriteLine("PASS invitation encoding and parsing");
+            var modern = Invitation.FromCertificate(Invitation.Random(64));
+            var pair = Invitation.ParsePair(modern.Id.ToLowerInvariant().Replace("-", ""), modern.Password);
+            var packed = Invitation.Parse(modern.Code);
+            Check(Invitation.Equal(modern.Pin, pair.Pin) && Invitation.Equal(modern.Secret, pair.Secret) &&
+                Invitation.Equal(modern.Pin, packed.Pin) && Invitation.Equal(modern.Secret, packed.Secret), "current ID and password round trip");
+            Throws<FormatException>(() => Invitation.ParsePair(modern.Id, "1234"));
+            Console.WriteLine("PASS ID and password encoding, input validation and legacy invitations");
         }
 
         private static void TestWire()
@@ -269,7 +275,17 @@ namespace RabbitDesk
                 {
                     Check(Task.WaitAny(new Task[] { ready.Task, hostTask }, 8000) >= 0, "host invitation ready");
                     if (hostTask.IsCompleted) hostTask.GetAwaiter().GetResult();
-                    viewerTask = Task.Run(() => viewer.RunViewer(IPAddress.Loopback, ready.Task.Result, relay));
+                    var invitation = ready.Task.Result;
+                    var address = IPAddress.Loopback;
+                    if (relay == null)
+                    {
+                        var targets = new[] { IPAddress.Loopback };
+                        Throws<IOException>(() => LanDiscovery.Find(new Invitation(invitation.Pin, Invitation.Random(16)), targets));
+                        address = LanDiscovery.Find(Invitation.ParsePair(invitation.Id, invitation.Password), targets);
+                        Check(address.Equals(IPAddress.Loopback), "LAN discovery by ID and password");
+                        Console.WriteLine("PASS LAN discovery with a matching ID and password and rejection of a wrong password");
+                    }
+                    viewerTask = Task.Run(() => viewer.RunViewer(address, invitation, relay));
                     for (int i = 0; i < 60 && !captured.WaitOne(100); i++)
                     {
                         if (hostTask.IsCompleted) hostTask.GetAwaiter().GetResult();
@@ -298,7 +314,7 @@ namespace RabbitDesk
                 try
                 {
                     Application.EnableVisualStyles();
-                    using (var window = new MainWindow())
+                    using (var window = new MainWindow(false))
                     {
                         window.StartPosition = FormStartPosition.Manual;
                         window.Location = new Point(-12000, -12000);
@@ -309,7 +325,7 @@ namespace RabbitDesk
                         using (var bitmap = new Bitmap(window.Width, window.Height))
                         {
                             window.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
-                            bitmap.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "main-layout.png"));
+                            bitmap.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "main-layout-light.png"));
                         }
                         CheckBounds(window);
                         ((Button)window.Controls.Find("theme", true)[0]).PerformClick();
@@ -320,7 +336,7 @@ namespace RabbitDesk
                         using (var bitmap = new Bitmap(window.Width, window.Height))
                         {
                             window.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
-                            bitmap.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "main-layout-light.png"));
+                            bitmap.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "main-layout-dark.png"));
                         }
                         window.Close();
                     }

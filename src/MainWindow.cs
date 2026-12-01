@@ -5,7 +5,6 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -17,9 +16,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("RabbitDesk")]
 [assembly: AssemblyProduct("RabbitDesk")]
 [assembly: AssemblyDescription("RabbitDesk Remote Desktop")]
-[assembly: AssemblyVersion("0.2.1.0")]
-[assembly: AssemblyFileVersion("0.2.1.0")]
-[assembly: AssemblyInformationalVersion("0.2.1")]
+[assembly: AssemblyVersion("0.3.1.0")]
+[assembly: AssemblyFileVersion("0.3.1.0")]
+[assembly: AssemblyInformationalVersion("0.3.1")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 namespace RabbitDesk
@@ -40,29 +39,35 @@ namespace RabbitDesk
         private Session session;
         private ViewerWindow viewer;
         private Permission rights;
-        private bool host, closeAfterSession, vi = true, dark = true;
-        private ComboBox addresses, screens, presets;
-        private TextBox invitation, destination, accessCode, history, compose, relayBox;
-        private Button arm, copy, connect, stop, approve, reject, theme, language, send, clipboard, applyClipboard;
+        private readonly bool startReady;
+        private bool host, hostWaiting, closeAfterSession, vi = true, dark;
+        private int selectedPreset = 2;
+        private string selectedScreen, partnerIp = "", relaySetting, preparedCode;
+        private Action nextSession;
+        private TextBox yourId, invitation, destination, accessCode, history, compose;
+        private Button arm, copy, reveal, connect, paste, settings, stop, approve, reject, theme, language, send, clipboard, applyClipboard;
         private CheckBox allowInput, allowChat, allowClipboard;
-        private Label status, detail, id;
+        private Label status, detail, routeNote;
         private Panel approvals, tools, help;
         private Form shareBadge;
         private string incomingClipboard;
         private string L(string vietnamese, string english) { return vi ? vietnamese : english; }
-        private Color Back { get { return dark ? Color.FromArgb(16, 17, 25) : Color.FromArgb(240, 241, 247); } }
-        private Color Card { get { return dark ? Color.FromArgb(28, 30, 43) : Color.White; } }
-        private Color Field { get { return dark ? Color.FromArgb(41, 43, 59) : Color.FromArgb(235, 236, 245); } }
+        private Color Back { get { return dark ? Color.FromArgb(17, 20, 31) : Color.FromArgb(243, 245, 250); } }
+        private Color Card { get { return dark ? Color.FromArgb(25, 30, 47) : Color.White; } }
+        private Color Field { get { return dark ? Color.FromArgb(38, 44, 65) : Color.FromArgb(238, 241, 249); } }
+        private Color Border { get { return dark ? Color.FromArgb(48, 55, 77) : Color.FromArgb(220, 226, 241); } }
         private Color Ink { get { return dark ? Color.FromArgb(241, 240, 249) : Color.FromArgb(28, 24, 43); } }
         private Color Muted { get { return dark ? Color.FromArgb(182, 185, 206) : Color.FromArgb(80, 83, 105); } }
-        private static readonly Color Violet = Color.FromArgb(99, 67, 210);
+        private static readonly Color Violet = Color.FromArgb(88, 66, 210);
 
-        internal MainWindow()
+        internal MainWindow(bool startReady = true)
         {
+            this.startReady = startReady;
+            relaySetting = ReadRelay();
             Text = "RabbitDesk";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(998, 711);
-            MinimumSize = new Size(810, 730);
+            ClientSize = new Size(926, 647);
+            MinimumSize = new Size(820, 640);
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Segoe UI", 10f, GraphicsUnit.Point);
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -70,6 +75,12 @@ namespace RabbitDesk
             SystemEvents.SessionSwitch += SessionChanged;
             SystemEvents.PowerModeChanged += PowerChanged;
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
+        }
+
+        protected override void OnShown(EventArgs args)
+        {
+            base.OnShown(args);
+            if (startReady) StartHost();
         }
 
         private void Build()
@@ -80,106 +91,86 @@ namespace RabbitDesk
             BackColor = Back;
             ForeColor = Ink;
             UpdateTitleBar();
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(26, 9, 26, 16) };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 83));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 47));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 319));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(25, 12, 25, 15) };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 91));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 294));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             Controls.Add(layout);
 
-            var heading = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1 };
-            heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 55));
+            var heading = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Margin = Padding.Empty };
+            heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
             heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 105));
+            heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116));
+            heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84));
             heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 111));
             heading.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            heading.Controls.Add(new Mark { Size = new Size(45, 45), Anchor = AnchorStyles.Left }, 0, 0);
+            heading.Controls.Add(new Mark { Size = new Size(48, 48), Anchor = AnchorStyles.Left }, 0, 0);
             var brand = new Panel { Dock = DockStyle.Fill };
-            brand.Controls.Add(StretchLabel(brand, "RabbitDesk", 24, Ink, 0, 10, 40, true));
-            brand.Controls.Add(StretchLabel(brand, "Fast. Smooth. Connected.", 10, Muted, 2, 48, 22, false));
+            brand.Controls.Add(StretchLabel(brand, "RabbitDesk", 25, Ink, 0, 11, 43, true));
+            brand.Controls.Add(StretchLabel(brand, L("Hỗ trợ máy tính từ xa", "Remote desktop support"), 10, Muted, 2, 56, 22, false));
             heading.Controls.Add(brand, 1, 0);
-            theme = Button(dark ? L("Sáng", "Light mode") : L("Tối", "Dark mode"), false);
+            settings = Button(L("Cài đặt", "Settings"), false);
+            settings.Click += (sender, args) => OpenSettings();
+            heading.Controls.Add(settings, 2, 0);
+            theme = Button(dark ? L("Sáng", "Light") : L("Tối", "Dark"), false);
             theme.Name = "theme";
             theme.AccessibleName = dark ? L("Chuyển sang chế độ sáng", "Switch to light mode") : L("Chuyển sang chế độ tối", "Switch to dark mode");
             language = Button(vi ? "English" : "Tiếng Việt", false);
             language.Name = "language";
-            heading.Controls.Add(theme, 2, 0);
-            heading.Controls.Add(language, 3, 0);
+            heading.Controls.Add(theme, 3, 0);
+            heading.Controls.Add(language, 4, 0);
             theme.Click += (sender, args) => Rebuild(true);
             language.Click += (sender, args) => Rebuild(false);
             layout.Controls.Add(heading, 0, 0);
 
-            var route = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1,
-                Margin = new Padding(0, 0, 0, 5), BackColor = Card, Padding = new Padding(10, 0, 12, 0) };
-            route.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
-            route.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            route.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            var routeLabel = Label(L("Relay (tùy chọn)", "Relay (optional)"), 10, Muted, 0, 0, 221, 24, false);
-            routeLabel.Anchor = AnchorStyles.Left;
-            route.Controls.Add(routeLabel, 0, 0);
-            relayBox = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, BorderStyle = BorderStyle.FixedSingle,
-                BackColor = Field, ForeColor = Ink, MaxLength = 320, AccessibleName = L("Máy chủ relay", "Relay server") };
-            route.Controls.Add(relayBox, 1, 0);
-            layout.Controls.Add(route, 0, 1);
-
-            var cards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+            var cards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             cards.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.Controls.Add(cards, 0, 2);
-            var local = new Panel { Dock = DockStyle.Fill, BackColor = Card, Margin = new Padding(0, 0, 8, 0) };
-            var remote = new Panel { Dock = DockStyle.Fill, BackColor = Card, Margin = new Padding(8, 0, 0, 0) };
+            layout.Controls.Add(cards, 0, 1);
+            var local = new CardPanel(Border) { Dock = DockStyle.Fill, BackColor = Card, Margin = new Padding(0, 0, 8, 0) };
+            var remote = new CardPanel(Border) { Dock = DockStyle.Fill, BackColor = Card, Margin = new Padding(8, 0, 0, 0) };
             cards.Controls.Add(local, 0, 0);
             cards.Controls.Add(remote, 1, 0);
 
-            local.Controls.Add(StretchLabel(local, L("Máy tính của bạn", "This computer"), 17, Ink, 18, 12, 34, true));
-            local.Controls.Add(Label(L("Địa chỉ IPv4 chia sẻ", "Local IPv4 address"), 10, Muted, 20, 58, 315, 21, false));
-            addresses = Combo(local, 81, LocalAddresses());
-            local.Controls.Add(Label(L("Màn hình · chất lượng", "Display · quality"), 10, Muted, 20, 119, 315, 21, false));
-            screens = Combo(local, 143, Screen.AllScreens.OrderByDescending(x => x.Primary).Select(x => (object)new Display(x)).ToArray());
-            presets = Combo(local, 175, Quality.Presets);
-            presets.SelectedIndex = 2;
-            arm = ActionButton(local, L("Tạo mã mời", "Create invitation"), 214, true);
-            arm.Click += (sender, args) => StartHost();
-            id = StretchLabel(local, "RabbitDesk ID  —", 9, Muted, 20, 257, 22, false);
-            local.Controls.Add(id);
-            var invitationRow = new TableLayoutPanel
+            local.Controls.Add(StretchLabel(local, L("Máy tính của bạn", "This computer"), 17, Ink, 20, 16, 32, true));
+            local.Controls.Add(StretchLabel(local, L("ID của bạn", "Your ID"), 10, Muted, 20, 65, 22, true));
+            yourId = AddCredential(local, 88, L("ID của bạn", "Your ID"), true, false);
+            local.Controls.Add(StretchLabel(local, L("Mật khẩu phiên", "Session password"), 10, Muted, 20, 131, 22, true));
+            var passwordRow = ButtonRow(local, 154, 78);
+            invitation = Credential(L("Mật khẩu phiên", "Session password"), true, true);
+            passwordRow.Controls.Add(invitation, 0, 0);
+            reveal = Button(L("Hiện", "Show"), false);
+            reveal.Click += (sender, args) =>
             {
-                Location = new Point(20, 276), Height = 36,
-                Margin = Padding.Empty, ColumnCount = 2, RowCount = 1
+                invitation.UseSystemPasswordChar = !invitation.UseSystemPasswordChar;
+                reveal.Text = invitation.UseSystemPasswordChar ? L("Hiện", "Show") : L("Ẩn", "Hide");
             };
-            invitationRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            invitationRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 86));
-            invitationRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            invitation = TextField(true);
-            invitation.Margin = new Padding(0, 0, 7, 0);
-            copy = Button(L("Sao chép", "Copy"), false);
-            copy.Height = 32;
-            copy.Margin = Padding.Empty;
-            copy.Enabled = false;
-            invitationRow.Controls.Add(invitation, 0, 0);
-            invitationRow.Controls.Add(copy, 1, 0);
-            local.Controls.Add(invitationRow);
-            local.Resize += (sender, args) => invitationRow.Width = Math.Max(100, local.ClientSize.Width - 40);
-            invitationRow.Width = Math.Max(100, local.ClientSize.Width - 40);
+            passwordRow.Controls.Add(reveal, 1, 0);
+            var shareRow = ButtonRow(local, 202, 120);
+            arm = Button(L("Bật nhận kết nối", "Allow connections"), false);
+            arm.Click += (sender, args) => StartHost();
+            shareRow.Controls.Add(arm, 0, 0);
+            copy = Button(L("Sao chép", "Copy both"), false);
             copy.Click += (sender, args) => CopyInvitation();
+            shareRow.Controls.Add(copy, 1, 0);
+            local.Controls.Add(StretchLabel(local, L("Chỉ chia sẻ với người bạn tin cậy.", "Share these details only with someone you trust."), 9, Muted, 20, 254, 27, false));
 
-            remote.Controls.Add(StretchLabel(remote, L("Điều khiển máy khác", "Connect to a computer"), 17, Ink, 18, 12, 34, true));
-            remote.Controls.Add(Label(L("Địa chỉ IPv4 của máy nhận", "Remote IPv4 address"), 10, Muted, 20, 58, 330, 21, false));
-            destination = FieldBox(remote, 81, false);
-            destination.AccessibleName = L("Địa chỉ IPv4 của máy nhận", "Remote IPv4 address");
-            destination.MaxLength = 15;
-            remote.Controls.Add(Label(L("Mã mời một lần", "One-time invitation"), 10, Muted, 20, 121, 330, 21, false));
-            accessCode = FieldBox(remote, 145, false);
-            accessCode.AccessibleName = L("Mã mời một lần", "One-time invitation");
-            accessCode.MaxLength = 100;
-            accessCode.UseSystemPasswordChar = true;
-            connect = ActionButton(remote, L("Kết nối", "Connect"), 214, true);
+            remote.Controls.Add(StretchLabel(remote, L("Điều khiển máy khác", "Connect to a partner"), 17, Ink, 20, 16, 32, true));
+            remote.Controls.Add(StretchLabel(remote, L("ID đối tác", "Partner ID"), 10, Muted, 20, 65, 22, true));
+            destination = AddCredential(remote, 88, L("ID đối tác", "Partner ID"), false, false);
+            remote.Controls.Add(StretchLabel(remote, L("Mật khẩu đối tác", "Partner password"), 10, Muted, 20, 131, 22, true));
+            accessCode = AddCredential(remote, 154, L("Mật khẩu đối tác", "Partner password"), false, true);
+            var connectRow = ButtonRow(remote, 202, 120);
+            connect = Button(L("Kết nối", "Connect"), true);
             connect.Click += (sender, args) => StartViewer();
+            connectRow.Controls.Add(connect, 0, 0);
+            paste = Button(L("Dán cả hai", "Paste both"), false);
+            paste.Click += (sender, args) => PasteInvitation();
+            connectRow.Controls.Add(paste, 1, 0);
             AcceptButton = connect;
-            remote.Controls.Add(StretchLabel(remote, L("Người ở máy nhận phải chấp thuận.", "The person at the other computer must approve."),
-                9, Muted, 20, 259, 48, false));
+            remote.Controls.Add(StretchLabel(remote, L("Đối tác chấp thuận trên máy của họ.", "Your partner approves on their computer."), 9, Muted, 20, 254, 27, false));
 
             var strip = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 6, 0, 4) };
             strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -187,7 +178,7 @@ namespace RabbitDesk
             strip.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             var statusBox = new Panel { Dock = DockStyle.Fill };
             status = Label(L("Chờ kết nối", "Ready"), 12, Ink, 0, 0, 540, 25, true);
-            detail = Label(L("RabbitDesk chỉ chia sẻ khi bạn tạo mã mời.", "Sharing starts when you create an invitation."), 9, Muted, 0, 26, 645, 21, false);
+            detail = Label(L("Chủ máy chấp thuận từng phiên.", "The host approves every session."), 9, Muted, 0, 26, 645, 21, false);
             status.Dock = DockStyle.Top;
             detail.Dock = DockStyle.Bottom;
             statusBox.Controls.Add(status);
@@ -200,10 +191,10 @@ namespace RabbitDesk
             stop.Visible = false;
             stop.Click += (sender, args) => StopSession();
             strip.Controls.Add(stop, 1, 0);
-            layout.Controls.Add(strip, 0, 3);
+            layout.Controls.Add(strip, 0, 2);
 
             var lower = new Panel { Dock = DockStyle.Fill };
-            layout.Controls.Add(lower, 0, 4);
+            layout.Controls.Add(lower, 0, 3);
             approvals = new Panel { Dock = DockStyle.Fill, BackColor = Card, Visible = false };
             allowInput = Check(approvals, L("Điều khiển chuột và bàn phím", "Mouse and keyboard control"), 15, 8, false);
             allowChat = Check(approvals, "Chat", 327, 8, false);
@@ -238,106 +229,228 @@ namespace RabbitDesk
             tools.Controls.AddRange(new Control[] { send, clipboard, applyClipboard });
             lower.Controls.Add(tools);
             help = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 9, 0, 0) };
-            var helpText = new Label
+            routeNote = new Label
             {
                 Dock = DockStyle.Top, Height = 60, ForeColor = Muted,
-                Text = L("Nếu hai máy cùng mạng nội bộ, để trống ô Relay và kết nối bằng IPv4.\nKhi hai máy ở hai mạng, nhập địa chỉ relay do quản trị viên cung cấp.",
-                    "Leave Relay blank when both computers use the same local network.\nWhen they are on different networks, enter the relay address provided by your administrator.")
+                Text = RouteDescription()
             };
-            help.Controls.Add(helpText);
+            help.Controls.Add(routeNote);
             lower.Controls.Add(help);
             approvals.BringToFront();
-            relayBox.TextChanged += (sender, args) => UpdateRoute();
+            SetBusy(session != null);
         }
 
         private void Rebuild(bool changeTheme)
         {
-            string address = destination.Text, code = accessCode.Text, relay = relayBox.Text;
-            int selectedPreset = presets.SelectedIndex, selectedScreen = screens.SelectedIndex, selectedAddress = addresses.SelectedIndex;
+            string partnerId = destination.Text, partnerPassword = accessCode.Text;
+            string localId = yourId.Text, localPassword = invitation.Text;
             if (changeTheme) dark = !dark;
             else vi = !vi;
             SuspendLayout();
             Build();
-            destination.Text = address;
-            accessCode.Text = code;
-            relayBox.Text = relay;
-            if (selectedPreset >= 0) presets.SelectedIndex = selectedPreset;
-            if (selectedScreen >= 0 && selectedScreen < screens.Items.Count) screens.SelectedIndex = selectedScreen;
-            if (selectedAddress >= 0 && selectedAddress < addresses.Items.Count) addresses.SelectedIndex = selectedAddress;
+            destination.Text = partnerId;
+            accessCode.Text = partnerPassword;
+            yourId.Text = localId;
+            invitation.Text = localPassword;
+            SetBusy(session != null);
+            if (hostWaiting) SetWaitingStatus();
             ResumeLayout(true);
         }
 
         private void StartHost()
         {
-            if (session != null || screens.SelectedItem == null) return;
+            if (!CanConnect) return;
             RelayAddress relay;
-            if (!TryRelay(out relay) || (relay == null && addresses.SelectedItem == null)) return;
-            var address = (IPAddress)addresses.SelectedItem;
-            var display = (Display)screens.SelectedItem;
-            var preset = (Quality)presets.SelectedItem;
-            BeginSession(true, relay != null, current => current.RunHost(address, display.Name, preset, relay));
+            if (!TryRelay(out relay)) return;
+            ReplaceWaiting(() => BeginSession(true, relay != null, current =>
+                current.RunHost(null, selectedScreen ?? Screen.PrimaryScreen.DeviceName, Quality.Presets[selectedPreset], relay)));
         }
 
         private void StartViewer()
         {
-            if (session != null) return;
+            if (!CanConnect) return;
             IPAddress address = null;
             RelayAddress relay;
             Invitation invite;
             if (!TryRelay(out relay)) return;
-            if (relay == null && (!IPAddress.TryParse(destination.Text.Trim(), out address) || address.AddressFamily != AddressFamily.InterNetwork ||
-                address.Equals(IPAddress.Any) || address.Equals(IPAddress.Broadcast) || address.GetAddressBytes()[0] >= 224))
+            if (relay == null && partnerIp.Length > 0 && !ValidIp(partnerIp, out address))
             {
-                SetStatus(L("Địa chỉ không hợp lệ", "Invalid address"), L("Nhập địa chỉ IPv4 hiển thị ở máy nhận.", "Enter the IPv4 address shown on the remote computer."));
+                SetStatus(L("Địa chỉ không hợp lệ", "Invalid address"), L("Kiểm tra IPv4 trong Cài đặt.", "Check the IPv4 address in Settings."));
                 return;
             }
-            try { invite = Invitation.Parse(accessCode.Text); }
+            try { invite = Invitation.ParsePair(destination.Text, accessCode.Text); }
             catch (FormatException)
             {
-                SetStatus(L("Mã mời không hợp lệ", "Invalid invitation"), L("Dán toàn bộ mã RD1 từ máy nhận.", "Paste the complete RD1 invitation from the remote computer."));
+                SetStatus(L("Kiểm tra ID và mật khẩu", "Check the ID and password"),
+                    L("Nhập đủ thông tin mới nhất từ máy đối tác.", "Enter the complete, current details from your partner."));
                 return;
             }
             accessCode.Clear();
-            BeginSession(false, relay != null, current => current.RunViewer(address, invite, relay));
+            ReplaceWaiting(() => BeginSession(false, relay != null, current => current.RunViewer(address, invite, relay)));
+        }
+
+        private bool CanConnect { get { return session == null || hostWaiting && !session.Stopped; } }
+
+        private void ReplaceWaiting(Action start)
+        {
+            if (session == null) { start(); return; }
+            nextSession = start;
+            CancelCurrent();
+        }
+
+        private static bool ValidIp(string value, out IPAddress address)
+        {
+            return IPAddress.TryParse(value, out address) && address.AddressFamily == AddressFamily.InterNetwork &&
+                !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.Broadcast) && address.GetAddressBytes()[0] < 224;
         }
 
         private bool TryRelay(out RelayAddress relay)
         {
             relay = null;
-            if (string.IsNullOrWhiteSpace(relayBox.Text)) return true;
-            try { relay = RelayAddress.Parse(relayBox.Text); return true; }
+            if (string.IsNullOrWhiteSpace(relaySetting)) return true;
+            try { relay = RelayAddress.Parse(relaySetting); return true; }
             catch (FormatException)
             {
                 SetStatus(L("Địa chỉ relay không hợp lệ", "Invalid relay address"),
-                    L("Nhập tên máy chủ và cổng theo dạng host:port.", "Enter the relay in host:port format."));
+                    L("Kiểm tra địa chỉ host:port trong Cài đặt.", "Check the host:port address in Settings."));
                 return false;
             }
+        }
+
+        private string RouteDescription()
+        {
+            if (!string.IsNullOrWhiteSpace(relaySetting))
+                return L("Tuyến kết nối · Relay đã cấu hình", "Connection route · Configured relay");
+            if (!string.IsNullOrWhiteSpace(partnerIp))
+                return L("Tuyến kết nối · IPv4 thủ công", "Connection route · Manual IPv4");
+            return L("Tuyến kết nối · Tự tìm trong mạng nội bộ", "Connection route · Automatic local discovery");
+        }
+
+        private static string ReadRelay()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\RabbitDesk"))
+                {
+                    var saved = key == null ? null : key.GetValue("Relay") as string;
+                    if (saved != null) return saved;
+                }
+            }
+            catch (System.Security.SecurityException) { }
+            using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("RabbitDesk.DefaultRelay"))
+                return resource == null ? "" : new StreamReader(resource).ReadToEnd().Trim();
+        }
+
+        private void OpenSettings()
+        {
+            if (!CanConnect) return;
+            using (var dialog = new Form
+            {
+                Text = L("Cài đặt RabbitDesk", "RabbitDesk settings"), Font = Font, ClientSize = new Size(520, 310),
+                StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = Card, ForeColor = Ink,
+                AutoScaleMode = AutoScaleMode.Dpi, Icon = Icon
+            })
+            {
+                dialog.Controls.Add(StretchLabel(dialog, L("Màn hình chia sẻ", "Display to share"), 10, Muted, 20, 14, 22, true));
+                var choices = Screen.AllScreens.OrderByDescending(x => x.Primary).Select(x => (object)new Display(x)).ToArray();
+                var displays = Combo(dialog, 40, choices);
+                for (int i = 0; i < choices.Length; i++)
+                    if (((Display)choices[i]).Name == selectedScreen) displays.SelectedIndex = i;
+                dialog.Controls.Add(StretchLabel(dialog, L("Chất lượng", "Quality"), 10, Muted, 20, 75, 22, true));
+                var qualities = Combo(dialog, 100, Quality.Presets);
+                qualities.SelectedIndex = selectedPreset;
+                dialog.Controls.Add(StretchLabel(dialog, L("Relay cho kết nối qua Internet", "Relay for internet connections"), 10, Muted, 20, 137, 22, true));
+                var relayInput = FieldBox(dialog, 162, false);
+                relayInput.Text = relaySetting;
+                relayInput.MaxLength = 320;
+                dialog.Controls.Add(StretchLabel(dialog, L("IPv4 đối tác (tùy chọn, nếu LAN không tự tìm được)", "Partner IPv4 (optional if discovery fails)"), 10, Muted, 20, 198, 22, true));
+                var manualIp = FieldBox(dialog, 222, false);
+                manualIp.Text = partnerIp;
+                manualIp.MaxLength = 15;
+                var save = Button(L("Lưu", "Save"), true);
+                var cancel = Button(L("Hủy", "Cancel"), false);
+                save.SetBounds(291, 263, 96, 34);
+                cancel.SetBounds(403, 263, 96, 34);
+                cancel.DialogResult = DialogResult.Cancel;
+                dialog.Controls.AddRange(new Control[] { save, cancel });
+                dialog.AcceptButton = save;
+                dialog.CancelButton = cancel;
+                save.Click += (sender, args) =>
+                {
+                    string relayText = relayInput.Text.Trim(), ipText = manualIp.Text.Trim();
+                    try { if (relayText.Length > 0) RelayAddress.Parse(relayText); }
+                    catch (FormatException)
+                    {
+                        MessageBox.Show(dialog, L("Nhập relay theo dạng host:port.", "Enter a relay in host:port format."), "RabbitDesk");
+                        return;
+                    }
+                    IPAddress ignored;
+                    if (ipText.Length > 0 && !ValidIp(ipText, out ignored))
+                    {
+                        MessageBox.Show(dialog, L("Địa chỉ IPv4 không hợp lệ.", "The IPv4 address is invalid."), "RabbitDesk");
+                        return;
+                    }
+                    if (!CanConnect) { dialog.DialogResult = DialogResult.Cancel; return; }
+                    if (relayText != relaySetting)
+                    {
+                        try
+                        {
+                            using (var key = Registry.CurrentUser.CreateSubKey(@"Software\RabbitDesk"))
+                                key.SetValue("Relay", relayText);
+                        }
+                        catch (Exception error)
+                        {
+                            if (!(error is UnauthorizedAccessException) && !(error is System.Security.SecurityException)) throw;
+                            MessageBox.Show(dialog, L("Windows không cấp quyền lưu cài đặt relay.", "Windows did not allow saving relay settings."), "RabbitDesk");
+                            return;
+                        }
+                    }
+                    relaySetting = relayText;
+                    partnerIp = ipText;
+                    selectedPreset = qualities.SelectedIndex;
+                    selectedScreen = displays.SelectedItem == null ? null : ((Display)displays.SelectedItem).Name;
+                    dialog.DialogResult = DialogResult.OK;
+                };
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    routeNote.Text = RouteDescription();
+                    if (hostWaiting) StartHost();
+                }
+            }
+        }
+
+        private void SetWaitingStatus()
+        {
+            SetStatus(L("Sẵn sàng nhận kết nối", "Ready to receive a connection"),
+                L("ID và mật khẩu dùng một lần, có hiệu lực 5 phút.", "The ID and password are valid once for up to 5 minutes."));
         }
 
         private async void BeginSession(bool share, bool relay, Action<Session> run)
         {
             host = share;
+            hostWaiting = share;
             var current = new Session();
             session = current;
             SetBusy(true);
-            SetStatus(share ? L("Đang tạo mã mời", "Creating invitation") : L("Đang kết nối", "Connecting"), "");
+            SetStatus(share ? L("Đang chuẩn bị ID", "Preparing your ID") : L("Đang kết nối", "Connecting"), "");
             current.Ready += invite =>
             {
-                string code = invite.Code, fingerprint = invite.Id;
+                string code = invite.Code, fingerprint = invite.Id, password = invite.Password;
                 OnUi(current, () =>
                 {
-                    id.Text = "RabbitDesk ID  " + fingerprint;
-                    invitation.Text = code;
-                    copy.Enabled = true;
-                    SetStatus(L("Chờ yêu cầu kết nối", "Waiting for a connection"),
-                        relay ? L("Gửi riêng địa chỉ relay và mã mời cho người được phép.", "Share your relay address and invitation privately.")
-                            : L("Gửi riêng địa chỉ IPv4 và mã mời cho người được phép.", "Share your IPv4 address and invitation privately."));
+                    preparedCode = code;
+                    yourId.Text = fingerprint;
+                    invitation.Text = password;
+                    SetBusy(true);
+                    SetWaitingStatus();
                 });
             };
             current.Consent += endpoint => OnUi(current, () =>
             {
-                invitation.Clear();
-                copy.Enabled = false;
+                hostWaiting = false;
+                ClearInvitation();
+                SetBusy(true);
                 allowInput.Checked = false;
                 allowClipboard.Checked = allowChat.Checked = false;
                 approvals.Show();
@@ -372,6 +485,7 @@ namespace RabbitDesk
             finally
             {
                 session = null;
+                hostWaiting = false;
                 current.Dispose();
                 if (receiving != null && !receiving.IsDisposed)
                 {
@@ -383,11 +497,9 @@ namespace RabbitDesk
                 incomingClipboard = null;
                 approvals.Hide();
                 tools.Hide();
-                invitation.Clear();
+                ClearInvitation();
                 compose.Clear();
                 history.Clear();
-                id.Text = "RabbitDesk ID  —";
-                copy.Enabled = false;
                 if (shareBadge != null)
                 {
                     shareBadge.Dispose();
@@ -395,9 +507,12 @@ namespace RabbitDesk
                 }
                 SetBusy(false);
                 SetStatus(failure == null ? L("Đã kết thúc", "Session ended") : L("Kết nối đã dừng", "Connection ended"),
-                    failure ?? L("Tạo mã mời mới cho phiên tiếp theo.", "Create a new invitation for the next session."));
+                    failure ?? L("Bật nhận kết nối để tạo ID và mật khẩu mới.", "Allow connections to generate a new ID and password."));
                 Audit(share, "ended", 0);
+                var next = nextSession;
+                nextSession = null;
                 if (closeAfterSession) Close();
+                else if (next != null) next();
             }
         }
 
@@ -462,26 +577,33 @@ namespace RabbitDesk
 
         private void StopSession()
         {
+            nextSession = null;
+            CancelCurrent();
+        }
+
+        private void CancelCurrent()
+        {
             if (session == null) return;
+            hostWaiting = false;
+            ClearInvitation();
             session.Stop();
             approvals.Hide();
+            SetBusy(true);
             stop.Enabled = false;
             SetStatus(L("Đang ngắt kết nối", "Disconnecting"), "");
         }
 
         private void SetBusy(bool busy)
         {
-            arm.Enabled = connect.Enabled = screens.Enabled = presets.Enabled =
-                relayBox.Enabled = accessCode.Enabled = theme.Enabled = language.Enabled = !busy;
-            UpdateRoute();
+            arm.Enabled = connect.Enabled = destination.Enabled = paste.Enabled = settings.Enabled =
+                accessCode.Enabled = theme.Enabled = language.Enabled = CanConnect;
+            copy.Enabled = reveal.Enabled = preparedCode != null && hostWaiting;
+            arm.Text = hostWaiting && preparedCode != null ? L("Tạo ID mới", "Refresh ID") : L("Bật nhận kết nối", "Allow connections");
             stop.Enabled = busy;
             stop.Visible = busy;
-            help.Visible = !busy;
-        }
-
-        private void UpdateRoute()
-        {
-            addresses.Enabled = destination.Enabled = session == null && string.IsNullOrWhiteSpace(relayBox.Text);
+            stop.Text = hostWaiting ? L("Dừng nhận", "Stop receiving") : L("Ngắt kết nối", "Disconnect");
+            help.Visible = !busy || hostWaiting;
+            routeNote.Text = RouteDescription();
         }
 
         private void SetStatus(string headline, string description)
@@ -501,8 +623,41 @@ namespace RabbitDesk
 
         private void CopyInvitation()
         {
-            if (invitation.TextLength == 0) return;
-            TryClipboard(() => Clipboard.SetText(invitation.Text));
+            if (preparedCode == null) return;
+            TryClipboard(() =>
+            {
+                Clipboard.SetText(preparedCode);
+                detail.Text = L("Đã sao chép ID và mật khẩu.", "ID and password copied.");
+            });
+        }
+
+        private void PasteInvitation()
+        {
+            TryClipboard(() =>
+            {
+                try
+                {
+                    var invite = Invitation.Parse(Clipboard.GetText());
+                    destination.Text = invite.Id;
+                    accessCode.Text = invite.Password;
+                    Array.Clear(invite.Secret, 0, invite.Secret.Length);
+                    connect.Focus();
+                }
+                catch (FormatException)
+                {
+                    SetStatus(L("Không tìm thấy thông tin kết nối", "Connection details not found"),
+                        L("Dùng nút Sao chép ở máy đối tác hoặc nhập hai ô thủ công.", "Use Copy both on the partner computer or enter both fields."));
+                }
+            });
+        }
+
+        private void ClearInvitation()
+        {
+            preparedCode = null;
+            yourId.Clear();
+            invitation.Clear();
+            invitation.UseSystemPasswordChar = true;
+            reveal.Text = L("Hiện", "Show");
         }
 
         private void SendChat()
@@ -577,13 +732,19 @@ namespace RabbitDesk
             if (error is AuthenticationException)
                 return L("Không xác minh được máy nhận. Kiểm tra địa chỉ và yêu cầu mã mời mới.", "Cannot verify the peer. Check its address and request a new invitation.");
             if (error is SocketException || error is TimeoutException)
-                return string.IsNullOrWhiteSpace(relayBox.Text)
+                return string.IsNullOrWhiteSpace(relaySetting)
                     ? L("Kiểm tra cùng mạng LAN, địa chỉ IPv4 và quyền kết nối của Windows Firewall.", "Check the LAN, IPv4 address, and Windows Firewall permissions.")
                     : L("Kiểm tra địa chỉ, cổng và trạng thái máy chủ relay.", "Check the relay address, port and availability.");
             if (error is DllNotFoundException || error is COMException)
                 return L("DXGI hoặc Media Foundation không khả dụng. Kiểm tra driver và bản Windows.", "DXGI or Media Foundation is unavailable. Check the driver and Windows edition.") + " (0x" + error.HResult.ToString("X8") + ")";
             if (error is EndOfStreamException)
                 return L("Máy bên kia đã ngắt kết nối.", "The peer disconnected.");
+            if (error.Message == "LAN_PARTNER_NOT_FOUND")
+                return L("Kiểm tra hai máy cùng mạng và dùng mã mới. Hai mạng khác nhau cần relay.", "Check that both computers are on the same network and use fresh details. Different networks require a relay.");
+            if (error.Message == "The invitation expired.")
+                return L("ID và mật khẩu đã hết hạn. Bấm Bật nhận kết nối để tạo lại.", "The details expired. Select Allow connections to generate new ones.");
+            if (error.Message == "The relay invitation is unavailable or expired.")
+                return L("Kiểm tra hai máy dùng cùng relay và nhập ID, mật khẩu mới nhất.", "Confirm that both computers use the same relay and enter the latest ID and password.");
             return error.Message;
         }
 
@@ -605,14 +766,6 @@ namespace RabbitDesk
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
-        }
-
-        private static object[] LocalAddresses()
-        {
-            return NetworkInterface.GetAllNetworkInterfaces().Where(x => x.OperationalStatus == OperationalStatus.Up)
-                .SelectMany(x => x.GetIPProperties().UnicastAddresses)
-                .Select(x => x.Address).Where(x => x.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(x))
-                .Distinct().Concat(new[] { IPAddress.Loopback }).Cast<object>().ToArray();
         }
 
         private void SessionChanged(object sender, SessionSwitchEventArgs args)
@@ -703,13 +856,37 @@ namespace RabbitDesk
             return button;
         }
 
-        private Button ActionButton(Control parent, string text, int y, bool primary)
+        private TableLayoutPanel ButtonRow(Control parent, int y, int rightWidth)
         {
-            var button = Button(text, primary);
-            button.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            button.SetBounds(20, y, Math.Max(40, parent.Width - 40), 35);
-            parent.Controls.Add(button);
-            return button;
+            var row = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Height = 44, Location = new Point(20, y), Margin = Padding.Empty };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, rightWidth));
+            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            parent.Controls.Add(row);
+            parent.Resize += (sender, args) => row.Width = Math.Max(rightWidth + 100, parent.ClientSize.Width - 40);
+            row.Width = Math.Max(rightWidth + 100, parent.ClientSize.Width - 40);
+            return row;
+        }
+
+        private TextBox AddCredential(Control parent, int y, string label, bool readOnly, bool password)
+        {
+            var field = Credential(label, readOnly, password);
+            field.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            field.Location = new Point(20, y + 5);
+            parent.Controls.Add(field);
+            parent.Resize += (sender, args) => field.Width = Math.Max(120, parent.ClientSize.Width - 40);
+            field.Width = Math.Max(120, parent.ClientSize.Width - 40);
+            return field;
+        }
+
+        private TextBox Credential(string label, bool readOnly, bool password)
+        {
+            var field = TextField(readOnly);
+            field.Font = new Font("Consolas", 11.5f, FontStyle.Bold);
+            field.AccessibleName = label;
+            field.MaxLength = 64;
+            field.UseSystemPasswordChar = password;
+            return field;
         }
 
         private TextBox FieldBox(Control parent, int y, bool readOnly)
@@ -764,6 +941,19 @@ namespace RabbitDesk
             internal Display(Screen screen) { this.screen = screen; }
             internal string Name { get { return screen.DeviceName; } }
             public override string ToString() { return Name.Replace(@"\\.\", "") + "  ·  " + screen.Bounds.Width + " × " + screen.Bounds.Height; }
+        }
+
+        private sealed class CardPanel : Panel
+        {
+            private readonly Color border;
+            internal CardPanel(Color border) { this.border = border; }
+
+            protected override void OnPaint(PaintEventArgs args)
+            {
+                base.OnPaint(args);
+                if (Width > 0 && Height > 0)
+                    using (var pen = new Pen(border)) args.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            }
         }
 
         private sealed class Mark : Control

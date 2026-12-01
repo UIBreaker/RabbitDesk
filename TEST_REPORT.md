@@ -1,4 +1,4 @@
-# Báo cáo kiểm thử RabbitDesk 0.2.1
+# Báo cáo kiểm thử RabbitDesk 0.3.1
 
 Ngày 01/12/2026. Môi trường kiểm thử có một máy Windows 11 25H2 x64 build 26200.9974, AMD Ryzen 5 5600H 12 luồng, .NET Framework 4.8.1 và Python 3.14.5. Mọi socket kiểm thử chạy trên `127.0.0.1`. Desktop được DXGI chụp từ phiên Windows đang hoạt động và chỉ dùng trong bộ nhớ.
 
@@ -6,20 +6,22 @@ Ngày 01/12/2026. Môi trường kiểm thử có một máy Windows 11 25H2 x64
 
 | Kiểm tra | Kết quả |
 | --- | --- |
-| Build Windows x64 với warning-as-error, kiểm tra PE và khởi chạy EXE | Đạt, sinh EXE AMD64 và xác minh checksum SHA-256 |
-| Parser mã mời, hướng packet, kích thước sai và payload thiếu | Đạt |
+| Build client AMD64 và Setup Windows x64 với warning-as-error | Đạt, sinh EXE và checksum SHA-256 |
+| Parser ID/mật khẩu và mã cũ, hướng packet, kích thước sai và payload thiếu | Đạt |
+| Setup, EXE cài đúng SHA-256, shortcut Start, đăng ký gỡ và gỡ cài đặt | Đạt trong thư mục thử trên tài khoản chưa cài RabbitDesk |
+| Nhúng địa chỉ relay lúc đóng gói | Đạt với địa chỉ mẫu trong resource; bản Setup mặc định được kiểm tra không chứa địa chỉ relay |
 | Công thức tọa độ chuột với khung và desktop rộng | Đạt |
 | Điều chỉnh FPS/bitrate dưới áp lực đo mô phỏng và thay đổi bitrate trên Media Foundation thật | Đạt |
 | H.264 encode/decode ảnh NV12 mẫu | Đạt, giải mã 12/12 khung và xác minh độ sáng theo vùng |
 | TLS 1.2 và từ chối sai pin | Đạt qua TCP loopback |
 | Mật khẩu sai, từ chối tại host và chỉ hiển thị yêu cầu sau xác thực | Đạt |
-| LAN chỉ xem, DXGI tới video giải mã và Unicode chat/clipboard | Đạt qua TCP loopback |
+| Tìm LAN theo ID và mật khẩu, từ chối sai mật khẩu, DXGI tới video và Unicode chat/clipboard | Đạt qua UDP và TCP loopback |
 | Relay Python, phòng không tồn tại, từ chối đăng ký trùng, hai lớp TLS, DXGI tới video và Unicode chat/clipboard | Đạt qua TCP loopback |
 | Khởi tạo UI, xem ảnh giao diện và kiểm tra giới hạn bố cục | Đạt trên cấu hình kiểm thử |
 | Benchmark codec | Đạt, [300 mẫu và bảng đo](BENCHMARK_RESULTS.md) |
 | Chuỗi xác minh chữ ký | File hiện tại chưa ký Authenticode |
 
-Tái hiện bằng `.\scripts\build.ps1` và `.\scripts\test.ps1 -Desktop -Relay -Layout`. Bộ test chứng minh video thực từ DXGI qua một TCP loopback. Cấp quyền thử nghiệm do test harness xác nhận và không gửi input thực vào ứng dụng khác.
+Tái hiện bằng `.\scripts\package.ps1`, `.\scripts\test-setup.ps1` và `.\scripts\test.ps1 -Desktop -Relay -Layout`. Bộ test nhận video thực từ DXGI qua loopback. Test harness xác nhận quyền thử nghiệm mà không gửi input thực vào ứng dụng khác.
 
 ## Các kiểm tra cần lab
 

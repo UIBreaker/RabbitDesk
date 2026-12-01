@@ -42,7 +42,7 @@ namespace RabbitDesk
         {
             using (var certificate = PeerLink.CreateCertificate())
             {
-                var invitation = new Invitation(Invitation.Digest(certificate.RawData), Invitation.Random(16));
+                var invitation = Invitation.FromCertificate(certificate.RawData);
                 try
                 {
                     if (relay != null)
@@ -58,7 +58,7 @@ namespace RabbitDesk
                             return;
                         }
                     }
-                    var tcp = new TcpListener(address, PeerLink.Port);
+                    var tcp = new TcpListener(address ?? IPAddress.Any, PeerLink.Port);
                     lock (remoteLock)
                     {
                         ThrowIfStopped();
@@ -67,6 +67,7 @@ namespace RabbitDesk
                         listener = tcp;
                     }
                     int expired = 0;
+                    using (var discovery = new LanDiscovery(address ?? IPAddress.Any, invitation))
                     using (new Timer(_ => { Interlocked.Exchange(ref expired, 1); tcp.Stop(); }, null, 300000, Timeout.Infinite))
                     {
                         Ready(invitation);
@@ -85,6 +86,7 @@ namespace RabbitDesk
                                 if (!Verify(peer, certificate, invitation)) continue;
                                 if (Volatile.Read(ref expired) == 1) throw new IOException("The invitation expired.");
                                 tcp.Stop();
+                                discovery.Dispose();
                                 Serve(peer, screen, quality);
                                 return;
                             }
@@ -244,6 +246,8 @@ namespace RabbitDesk
         {
             try
             {
+                if (relay == null && address == null) address = LanDiscovery.Find(invitation);
+                ThrowIfStopped();
                 using (var peer = relay == null ? PeerLink.Dial(address) : PeerLink.Dial(relay))
                 {
                     Attach(peer);

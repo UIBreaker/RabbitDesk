@@ -1,7 +1,7 @@
 # RabbitDesk portable
 
-- `RabbitDesk.exe` là bản build thử nghiệm x64.
-- `RabbitDesk.exe.sha256` chứa checksum của tệp đang bàn giao.
+- `RabbitDesk-Setup-0.3.1-x64.exe` cài RabbitDesk theo tài khoản Windows. Tệp `.sha256` cùng tên dùng để xác minh bộ cài.
+- `RabbitDesk.exe` là bản portable x64 tạo từ cùng mã nguồn và có checksum riêng.
 - Xem [hướng dẫn](../USER_GUIDE_VI.md) và [báo cáo kiểm thử](../TEST_REPORT.md).
 
 ## Quy trình ký bản phát hành

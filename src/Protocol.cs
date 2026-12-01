@@ -13,6 +13,7 @@ namespace RabbitDesk
 {
     internal sealed class Invitation
     {
+        private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
         internal readonly byte[] Pin;
         internal readonly byte[] Secret;
 
@@ -22,25 +23,100 @@ namespace RabbitDesk
             Secret = secret;
         }
 
-        internal string Id { get { return Encode(Pin); } }
-        internal string Code { get { return "RD1." + Id + "." + Encode(Secret); } }
-        internal byte[] RelayToken()
+        internal string Id { get { return Pin.Length == 32 ? Encode(Pin) : HumanCode(Pin); } }
+        internal string Password { get { return Pin.Length == 32 ? Encode(Secret) : HumanCode(Secret); } }
+        internal string Code { get { return (Pin.Length == 32 ? "RD1." : "RD3.") + Id + "." + Password; } }
+
+        internal bool MatchesCertificate(byte[] certificate)
         {
-            var bytes = new byte[49];
-            bytes[0] = 1;
+            var digest = Digest(certificate);
+            int difference = 0;
+            for (int i = 0; i < Pin.Length; i++) difference |= Pin[i] ^ digest[i];
+            return difference == 0;
+        }
+
+        internal byte[] RouteToken(byte purpose = 1)
+        {
+            var bytes = new byte[1 + Pin.Length + Secret.Length];
+            bytes[0] = purpose;
             Buffer.BlockCopy(Pin, 0, bytes, 1, Pin.Length);
-            Buffer.BlockCopy(Secret, 0, bytes, 33, Secret.Length);
+            Buffer.BlockCopy(Secret, 0, bytes, 1 + Pin.Length, Secret.Length);
             try { return Digest(bytes); }
             finally { Array.Clear(bytes, 0, bytes.Length); }
         }
 
         internal static Invitation Parse(string value)
         {
-            if (value == null || value.Length > 100) throw new FormatException();
+            if (value == null || value.Length > 128) throw new FormatException();
             var parts = value.Trim().Split('.');
-            if (parts.Length != 3 || parts[0] != "RD1" || parts[1].Length != 43 || parts[2].Length != 22)
-                throw new FormatException();
-            return new Invitation(Decode(parts[1], 32), Decode(parts[2], 16));
+            if (parts.Length != 3) throw new FormatException();
+            if (parts[0] == "RD3") return ParsePair(parts[1], parts[2]);
+            if (parts[0] == "RD1" && parts[1].Length == 43 && parts[2].Length == 22)
+                return new Invitation(Decode(parts[1], 32), Decode(parts[2], 16));
+            throw new FormatException();
+        }
+
+        internal static Invitation ParsePair(string id, string password)
+        {
+            id = id.Trim();
+            password = password.Trim();
+            if (id.Length == 43 && password.Length == 22)
+                return new Invitation(Decode(id, 32), Decode(password, 16));
+            return new Invitation(ReadHumanCode(id), ReadHumanCode(password));
+        }
+
+        internal static Invitation FromCertificate(byte[] certificate)
+        {
+            var pin = new byte[16];
+            Buffer.BlockCopy(Digest(certificate), 0, pin, 0, pin.Length);
+            return new Invitation(pin, Random(16));
+        }
+
+        private static string HumanCode(byte[] bytes)
+        {
+            var result = new StringBuilder(32);
+            int remainder = 0, bits = 0, symbols = 0;
+            foreach (byte value in bytes)
+            {
+                remainder = (remainder << 8) | value;
+                bits += 8;
+                while (bits >= 5)
+                {
+                    bits -= 5;
+                    if (symbols > 0 && symbols % 4 == 0) result.Append('-');
+                    result.Append(Alphabet[(remainder >> bits) & 31]);
+                    symbols++;
+                }
+            }
+            if (bits > 0)
+            {
+                if (symbols % 4 == 0) result.Append('-');
+                result.Append(Alphabet[(remainder << (5 - bits)) & 31]);
+            }
+            return result.ToString();
+        }
+
+        private static byte[] ReadHumanCode(string code)
+        {
+            if (code.Length > 64) throw new FormatException();
+            var bytes = new byte[16];
+            int remainder = 0, bits = 0, count = 0, symbols = 0;
+            foreach (char input in code)
+            {
+                if (input == '-' || input == ' ') continue;
+                char normalized = char.ToUpperInvariant(input);
+                if (normalized == 'O') normalized = '0';
+                if (normalized == 'I' || normalized == 'L') normalized = '1';
+                int value = Alphabet.IndexOf(normalized);
+                if (value < 0 || ++symbols > 26) throw new FormatException();
+                remainder = (remainder << 5) | value;
+                bits += 5;
+                if (bits < 8) continue;
+                bits -= 8;
+                bytes[count++] = (byte)(remainder >> bits);
+            }
+            if (count != bytes.Length || symbols != 26 || (remainder & ((1 << bits) - 1)) != 0) throw new FormatException();
+            return bytes;
         }
 
         internal static byte[] Digest(byte[] value)
@@ -167,7 +243,7 @@ namespace RabbitDesk
                 var message = new byte[37];
                 message[0] = (byte)'R'; message[1] = (byte)'D'; message[2] = (byte)'R'; message[3] = (byte)'1';
                 message[4] = (byte)(host ? 'H' : 'V');
-                var token = invite.RelayToken();
+                var token = invite.RouteToken();
                 try
                 {
                     Buffer.BlockCopy(token, 0, message, 5, token.Length);
@@ -224,7 +300,7 @@ namespace RabbitDesk
         internal void AuthenticateViewer(Invitation invitation)
         {
             Stream = new SslStream(Transport, true, (sender, certificate, chain, error) =>
-                certificate != null && Invitation.Equal(invitation.Pin, Invitation.Digest(certificate.GetRawCertData())));
+                certificate != null && invitation.MatchesCertificate(certificate.GetRawCertData()));
             SetTimeouts(HandshakeTimeout, HandshakeTimeout);
             Stream.AuthenticateAsClient("RabbitDesk session", new X509CertificateCollection(), SslProtocols.Tls12, false);
             CheckEncryption();
